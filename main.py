@@ -293,26 +293,28 @@ def generate_pdf_report(analyse_id, filename, media_type, hash_res, c2pa_res, wm
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     return templates.TemplateResponse(
-        "index.html",
-        {"request": request}
+        request=request,
+        name="index.html",
+        context={}
     )
 
 
 @app.get("/history", response_class=HTMLResponse)
 async def history_page(request: Request):
     return templates.TemplateResponse(
-        "history.html",
-        {"request": request}
+        request=request,
+        name="history.html",
+        context={}
     )
 
 
 @app.get("/result", response_class=HTMLResponse)
 async def result_page(request: Request):
     return templates.TemplateResponse(
-        "result.html",
-        {"request": request}
+        request=request,
+        name="result.html",
+        context={}
     )
-
 
 # ================================================================
 # ROUTES API
@@ -358,7 +360,6 @@ async def analyze(media: UploadFile = File(...)):
             status_code=400,
             detail="Aucun fichier envoyé"
         )
-
     if not is_allowed(media.filename):
         raise HTTPException(
             status_code=415,

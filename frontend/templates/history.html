@@ -1,13 +1,78 @@
+<!-- ========================= -->
+<!-- history.html -->
+<!-- ========================= -->
+
 <!DOCTYPE html>
 <html lang="fr">
+
 <head>
     <meta charset="UTF-8">
-    <title>Historique</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Historique - MediaTrust</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="icon" href="/static/logo.png">
 </head>
+
 <body>
-    <h1>Historique des analyses</h1>
-    {% for a in analyses %}
-        <p>{{ a.fichier }} — {{ a.score }}/100 — {{ a.label }}</p>
-    {% endfor %}
+
+<header>
+    <nav class="navbar">
+
+        <div class="logo">
+            <!-- FIX #3 : height="40" ajouté pour la cohérence -->
+            <img src="/static/logo.png" alt="Logo MediaTrust" height="40">
+            <span>MediaTrust</span>
+        </div>
+
+        <!-- FIX #2 : aria-expanded et aria-controls ajoutés -->
+        <button class="hamburger" id="hamburger"
+                aria-label="Ouvrir le menu"
+                aria-expanded="false"
+                aria-controls="nav-menu">
+            <span></span>
+            <span></span>
+            <span></span>
+        </button>
+
+        <!-- FIX #1 : routes propres sans .html -->
+        <ul class="nav-menu" id="nav-menu">
+            <li><a href="/">Accueil</a></li>
+            <li><a href="/history">Historique</a></li>
+            <li><a href="/about">À propos</a></li>
+            <li><a href="/profile">Profil</a></li>
+        </ul>
+
+    </nav>
+</header>
+
+<main class="page">
+
+    <section class="history-page">
+
+        <div class="history-header">
+            <h1>📜 Historique des analyses</h1>
+            <p>Toutes les analyses enregistrées sur la plateforme MediaTrust.</p>
+        </div>
+
+        <div id="historyLoader" class="history-loader">
+            Chargement de l'historique...
+        </div>
+
+        <div id="historyList"></div>
+
+    </section>
+
+</main>
+
+<!-- FIX #5 : noscript ajouté -->
+<noscript>
+    <p style="text-align:center; padding:1rem; background:#fee; color:#900;">
+        Cette application nécessite JavaScript pour fonctionner.
+    </p>
+</noscript>
+
+<script src="/static/history.js?v=2"></script>
+
 </body>
+<!-- FIX #4 : balise </html> ajoutée -->
 </html>

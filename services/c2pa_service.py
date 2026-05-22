@@ -16,11 +16,14 @@ import subprocess
 import asyncio
 import time
 import logging
+import json
+from datetime import datetime
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("c2pa_service")
 
 UPLOAD_FOLDER = "uploads"
+OUTPUT_FOLDER = "outputs"
 
 MAX_UPLOAD_SIZE_BYTES = 700 * 1024 * 1024
 FALLBACK_CHUNK_SIZE = 65_536
@@ -123,6 +126,10 @@ def check_magic_bytes(filepath: str, ext: str) -> bool:
         return False
 
 
+# FIX #7 : ensemble des fichiers en cours d'upload pour éviter suppression prématurée
+_active_uploads: set[str] = set()
+
+
 async def cleanup_old_uploads():
     while True:
         await asyncio.sleep(900)
@@ -131,6 +138,10 @@ async def cleanup_old_uploads():
         try:
             for fname in os.listdir(UPLOAD_FOLDER):
                 fpath = os.path.join(UPLOAD_FOLDER, fname)
+
+                # FIX #7 : ne pas supprimer un fichier en cours d'upload
+                if fpath in _active_uploads:
+                    continue
 
                 try:
                     if (
@@ -149,7 +160,9 @@ async def cleanup_old_uploads():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # FIX #4 : créer OUTPUT_FOLDER au démarrage pour que realpath soit valide
     os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+    os.makedirs(OUTPUT_FOLDER, exist_ok=True)
     asyncio.create_task(cleanup_old_uploads())
     yield
 
@@ -157,7 +170,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="C2PA Service",
     description="Analyse le manifeste C2PA et les preuves d'authenticité",
-    version="2.7.0",
+    version="2.8.0",
     lifespan=lifespan,
 )
 
@@ -183,6 +196,21 @@ def detect_media_type(ext: str) -> str:
     return ALLOWED_EXTENSIONS.get(ext, "unknown")
 
 
+def _safe_realpath_check(filepath: str) -> bool:
+    """
+    Vérifie que le chemin réel du fichier se trouve bien
+    dans UPLOAD_FOLDER ou OUTPUT_FOLDER.
+    FIX #1 : les deux dossiers sont créés au démarrage (lifespan),
+    donc realpath est toujours valide ici.
+    """
+    allowed_dirs = [
+        os.path.realpath(UPLOAD_FOLDER),
+        os.path.realpath(OUTPUT_FOLDER),
+    ]
+    real_file = os.path.realpath(filepath)
+    return any(real_file.startswith(d + os.sep) for d in allowed_dirs)
+
+
 def run_c2patool(filepath: str) -> dict:
     result = {
         "tool_available": False,
@@ -202,23 +230,27 @@ def run_c2patool(filepath: str) -> dict:
 
     result["tool_available"] = True
 
-    real_upload = os.path.realpath(UPLOAD_FOLDER)
-    real_file = os.path.realpath(filepath)
-
-    if not real_file.startswith(real_upload + os.sep):
+    # FIX #1 : utilisation de la fonction centralisée de vérification de chemin
+    if not _safe_realpath_check(filepath):
         result["error"] = "Chemin de fichier non autorisé"
         result["validation_status"] = "security_error"
         return result
 
+    real_file = os.path.realpath(filepath)
+
     try:
         process = subprocess.run(
-            [tool_cmd, real_file ,"--info"],
+            [tool_cmd, real_file, "--info"],
             capture_output=True,
-            text=True,
+            # FIX #6 : text=False pour éviter UnicodeDecodeError sur sortie binaire inattendue
+            text=False,
             timeout=45,
         )
 
-        output = (process.stdout or "") + (process.stderr or "")
+        # FIX #6 : décodage manuel avec errors="replace"
+        stdout = (process.stdout or b"").decode("utf-8", errors="replace")
+        stderr = (process.stderr or b"").decode("utf-8", errors="replace")
+        output = stdout + stderr
         lower_output = output.lower()
 
         result["raw_report"] = output
@@ -285,10 +317,6 @@ def run_c2patool(filepath: str) -> dict:
         elif has_invalid_signal:
             result["validation_status"] = "invalid"
             result["c2pa_certified"] = False
-            
-        elif result["has_manifest"] and result["certificate_trusted"]:
-            result["validation_status"] = "manifest_detected_trusted"
-            result["c2pa_certified"] = True
 
         elif result["has_manifest"]:
             result["validation_status"] = "manifest_detected_not_verified"
@@ -311,12 +339,13 @@ def run_c2patool(filepath: str) -> dict:
 
 def fallback_scan(filepath: str) -> dict:
     result = {
-         "has_manifest": False,
-         "ai_generated": False,
-         "edited": False,
-         "tool_used": None,
-         "modifications": [],
-         "details": [],
+        "has_manifest": False,
+        "ai_generated": False,
+        "edited": False,
+        # FIX #5 : renommé en tools_used (liste) pour refléter la réalité
+        "tools_used": [],
+        "modifications": [],
+        "details": [],
     }
 
     c2pa_markers = [
@@ -331,78 +360,67 @@ def fallback_scan(filepath: str) -> dict:
     ]
 
     tool_markers = {
-    b"Firefly": {
-        "tool": "Adobe Firefly",
-        "ai_generated": True,
-        "edited": False,
-        "message": "Contenu généré avec Adobe Firefly"
-    },
-
-    b"Gemini": {
-        "tool": "Google Gemini",
-        "ai_generated": True,
-        "edited": False,
-        "message": "Contenu généré avec Google Gemini"
-    },
-
-    b"DALL-E": {
-        "tool": "OpenAI DALL-E",
-        "ai_generated": True,
-        "edited": False,
-        "message": "Contenu généré avec DALL-E"
-    },
-
-    b"OpenAI": {
-        "tool": "OpenAI",
-        "ai_generated": True,
-        "edited": False,
-        "message": "Contenu généré avec OpenAI"
-    },
-
-    b"Midjourney": {
-        "tool": "Midjourney",
-        "ai_generated": True,
-        "edited": False,
-        "message": "Contenu généré avec Midjourney"
-    },
-
-    b"Stable Diffusion": {
-        "tool": "Stable Diffusion",
-        "ai_generated": True,
-        "edited": False,
-        "message": "Contenu généré avec Stable Diffusion"
-    },
-
-    b"StableDiffusion": {
-        "tool": "Stable Diffusion",
-        "ai_generated": True,
-        "edited": False,
-        "message": "Contenu généré avec Stable Diffusion"
-    },
-
-    b"Photoshop": {
-        "tool": "Adobe Photoshop",
-        "ai_generated": False,
-        "edited": True,
-        "message": "Contenu retouché avec Adobe Photoshop"
-    },
-
-    b"Lightroom": {
-        "tool": "Adobe Lightroom",
-        "ai_generated": False,
-        "edited": True,
-        "message": "Contenu retouché avec Adobe Lightroom"
-    },
-
-    b"GIMP": {
-        "tool": "GIMP",
-        "ai_generated": False,
-        "edited": True,
-        "message": "Contenu retouché avec GIMP"
-    },
-
-   
-}
+        b"Firefly": {
+            "tool": "Adobe Firefly",
+            "ai_generated": True,
+            "edited": False,
+            "message": "Contenu généré avec Adobe Firefly",
+        },
+        b"Gemini": {
+            "tool": "Google Gemini",
+            "ai_generated": True,
+            "edited": False,
+            "message": "Contenu généré avec Google Gemini",
+        },
+        b"DALL-E": {
+            "tool": "OpenAI DALL-E",
+            "ai_generated": True,
+            "edited": False,
+            "message": "Contenu généré avec DALL-E",
+        },
+        b"OpenAI": {
+            "tool": "OpenAI",
+            "ai_generated": True,
+            "edited": False,
+            "message": "Contenu généré avec OpenAI",
+        },
+        b"Midjourney": {
+            "tool": "Midjourney",
+            "ai_generated": True,
+            "edited": False,
+            "message": "Contenu généré avec Midjourney",
+        },
+        b"Stable Diffusion": {
+            "tool": "Stable Diffusion",
+            "ai_generated": True,
+            "edited": False,
+            "message": "Contenu généré avec Stable Diffusion",
+        },
+        b"StableDiffusion": {
+            "tool": "Stable Diffusion",
+            "ai_generated": True,
+            "edited": False,
+            "message": "Contenu généré avec Stable Diffusion",
+        },
+        b"Photoshop": {
+            "tool": "Adobe Photoshop",
+            "ai_generated": False,
+            "edited": True,
+            "message": "Contenu retouché avec Adobe Photoshop",
+        },
+        b"Lightroom": {
+            "tool": "Adobe Lightroom",
+            "ai_generated": False,
+            "edited": True,
+            "message": "Contenu retouché avec Adobe Lightroom",
+        },
+        b"GIMP": {
+            "tool": "GIMP",
+            "ai_generated": False,
+            "edited": True,
+            "message": "Contenu retouché avec GIMP",
+        },
+    }
 
     max_marker_len = max(len(m) for m in list(c2pa_markers) + list(tool_markers.keys()))
 
@@ -429,24 +447,25 @@ def fallback_scan(filepath: str) -> dict:
                             break
 
                 for marker, info in tool_markers.items():
-                        if marker in window:
+                    if marker in window:
+                        tool = info["tool"]
+                        is_ai = info["ai_generated"]
+                        is_edited = info["edited"]
+                        msg = info["message"]
 
-                            tool = info["tool"]
-                            is_ai = info["ai_generated"]
-                            is_edited = info["edited"]
-                            msg = info["message"]
+                        # FIX #5 : accumulation de tous les outils détectés
+                        if tool and tool not in result["tools_used"]:
+                            result["tools_used"].append(tool)
 
-                            if tool and not result["tool_used"]:
-                                result["tool_used"] = tool
+                        if is_ai:
+                            result["ai_generated"] = True
 
-                            if is_ai:
-                                result["ai_generated"] = True
+                        if is_edited:
+                            result["edited"] = True
 
-                            if is_edited:
-                                result["edited"] = True
+                        if msg not in result["modifications"]:
+                            result["modifications"].append(msg)
 
-                            if msg not in result["modifications"]:
-                                result["modifications"].append(msg)
                 overlap = window[-max_marker_len:]
                 total_read += len(chunk)
 
@@ -466,11 +485,8 @@ def analyze_c2pa(filepath: str, filename: str, ext: str) -> dict:
     c2pa_tool_result = run_c2patool(filepath)
     fallback_result = fallback_scan(filepath)
 
-    has_manifest = (
-        c2pa_tool_result["has_manifest"]
-        or fallback_result["has_manifest"]
-    )
-
+    has_manifest = c2pa_tool_result["has_manifest"]
+    c2pa_indicator_detected = fallback_result["has_manifest"]
     c2pa_certified = c2pa_tool_result["c2pa_certified"]
 
     details = []
@@ -483,35 +499,36 @@ def analyze_c2pa(filepath: str, filename: str, ext: str) -> dict:
     details.extend(fallback_result["details"])
 
     if c2pa_certified:
-        details.append("Manifeste C2PA validé techniquement")
+        details.append("Manifeste C2PA validé cryptographiquement")
+
         if c2pa_tool_result["certificate_trusted"] is False:
             details.append("Certificat détecté comme non approuvé localement")
 
     elif has_manifest:
         details.append("Manifeste C2PA détecté mais non validé cryptographiquement")
 
+    elif c2pa_indicator_detected:
+        details.append(
+            "Indice C2PA détecté localement, mais aucun manifeste valide confirmé"
+        )
+
     else:
         details.append("Aucun manifeste C2PA valide détecté")
-    
+
     certified = c2pa_certified
     ai_generated = fallback_result["ai_generated"]
     edited = fallback_result["edited"]
 
     if certified and ai_generated:
         content_origin = "ai_generated_certified"
-
     elif certified and edited:
         content_origin = "edited_certified"
-
     elif certified:
         content_origin = "certified"
-
     elif ai_generated:
         content_origin = "ai_generated_not_certified"
-
     elif edited:
         content_origin = "edited_not_certified"
-
     else:
         content_origin = "unknown"
 
@@ -521,11 +538,13 @@ def analyze_c2pa(filepath: str, filename: str, ext: str) -> dict:
         "type_media": media_type,
         "sha256": sha256,
         "has_manifest": has_manifest,
+        "c2pa_indicator_detected": c2pa_indicator_detected,
         "c2pa_certified": c2pa_certified,
         "certificate_trusted": c2pa_tool_result["certificate_trusted"],
         "validation_status": c2pa_tool_result["validation_status"],
-        "ai_generated": fallback_result["ai_generated"],
-        "tool_used": fallback_result["tool_used"],
+        "ai_generated": ai_generated,
+        # FIX #5 : retour de la liste complète des outils
+        "tools_used": fallback_result["tools_used"],
         "modifications": fallback_result["modifications"],
         "c2pa_tool_available": c2pa_tool_result["tool_available"],
         "details": details,
@@ -536,39 +555,43 @@ def analyze_c2pa(filepath: str, filename: str, ext: str) -> dict:
     }
 
 
+def _remove_file_silent(path: str) -> None:
+    """Supprime un fichier sans lever d'exception."""
+    try:
+        if os.path.exists(path):
+            os.remove(path)
+    except OSError as e:
+        logger.warning(f"Erreur suppression {path} : {e}")
+
+
 @app.post("/c2pa")
 async def verify_c2pa(
     request: Request,
     media: UploadFile = File(...),
 ):
     if not media.filename:
-        raise HTTPException(
-            status_code=400,
-            detail="Aucun fichier envoyé"
-        )
+        raise HTTPException(status_code=400, detail="Aucun fichier envoyé")
 
     ext = get_safe_extension(media.filename)
 
     if ext is None:
-        raise HTTPException(
-            status_code=415,
-            detail="Extension non supportée"
-        )
+        raise HTTPException(status_code=415, detail="Extension non supportée")
 
     content_length = request.headers.get("content-length")
 
     if content_length and int(content_length) > MAX_UPLOAD_SIZE_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail="Fichier trop volumineux"
-        )
+        raise HTTPException(status_code=413, detail="Fichier trop volumineux")
 
     os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
+    # FIX #3 : nom de fichier basé uniquement sur UUID + extension safe (pas de filename original)
     safe_filename = f"{uuid.uuid4()}.{ext}"
     filepath = os.path.join(UPLOAD_FOLDER, safe_filename)
 
     total_written = 0
+
+    # FIX #7 : enregistrement du fichier comme actif avant l'écriture
+    _active_uploads.add(filepath)
 
     try:
         with open(filepath, "wb") as out_file:
@@ -581,25 +604,23 @@ async def verify_c2pa(
                 total_written += len(chunk)
 
                 if total_written > MAX_UPLOAD_SIZE_BYTES:
-                    raise HTTPException(
-                        status_code=413,
-                        detail="Fichier trop volumineux"
-                    )
+                    raise HTTPException(status_code=413, detail="Fichier trop volumineux")
 
                 out_file.write(chunk)
 
     except HTTPException:
-        if os.path.exists(filepath):
-            os.remove(filepath)
-
+        _active_uploads.discard(filepath)
+        _remove_file_silent(filepath)
         raise
 
-    if not check_magic_bytes(filepath, ext):
-        os.remove(filepath)
+    finally:
+        _active_uploads.discard(filepath)
 
+    if not check_magic_bytes(filepath, ext):
+        _remove_file_silent(filepath)
         raise HTTPException(
             status_code=422,
-            detail=f"Le contenu du fichier ne correspond pas à .{ext}"
+            detail=f"Le contenu du fichier ne correspond pas à .{ext}",
         )
 
     try:
@@ -609,30 +630,167 @@ async def verify_c2pa(
     except Exception as e:
         logger.exception("Erreur analyse C2PA")
 
-        return JSONResponse({
-            "success": False,
-            "fichier": media.filename,
-            "type_media": "unknown",
-            "sha256": None,
-            "has_manifest": False,
-            "c2pa_certified": False,
-            "certificate_trusted": None,
-            "validation_status": "error",
-            "ai_generated": False,
-            "tool_used": None,
-            "modifications": [],
-            "c2pa_tool_available": get_c2patool_command() is not None,
-            "details": [f"Erreur analyse C2PA : {e}"],
-            "error": str(e),
-        }, status_code=500)
+        return JSONResponse(
+            {
+                "success": False,
+                "fichier": media.filename,
+                "type_media": "unknown",
+                "sha256": None,
+                "has_manifest": False,
+                "c2pa_certified": False,
+                "certificate_trusted": None,
+                "validation_status": "error",
+                "ai_generated": False,
+                "tools_used": [],
+                "modifications": [],
+                "c2pa_tool_available": get_c2patool_command() is not None,
+                "details": [f"Erreur analyse C2PA : {e}"],
+                "error": str(e),
+            },
+            status_code=500,
+        )
 
     finally:
-        try:
-            if os.path.exists(filepath):
-                os.remove(filepath)
+        _remove_file_silent(filepath)
 
-        except OSError as e:
-            logger.warning(f"Erreur suppression fichier : {e}")
+
+@app.post("/c2pa/sign")
+async def sign_c2pa(media: UploadFile = File(...)):
+    if not media.filename:
+        raise HTTPException(status_code=400, detail="Aucun fichier")
+
+    ext = get_safe_extension(media.filename)
+
+    if ext is None:
+        raise HTTPException(status_code=415, detail="Extension non supportée")
+
+    os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+    os.makedirs(OUTPUT_FOLDER, exist_ok=True)
+
+    # FIX #3 : UUID seul, pas de filename original dans le chemin
+    unique_id = str(uuid.uuid4())
+    input_path = os.path.join(UPLOAD_FOLDER, f"{unique_id}.{ext}")
+    output_path = os.path.join(OUTPUT_FOLDER, f"{unique_id}_signed.{ext}")
+    manifest_path = os.path.join(OUTPUT_FOLDER, f"{unique_id}_manifest.json")
+
+    # FIX #7 : marquer comme actif
+    _active_uploads.add(input_path)
+
+    try:
+        with open(input_path, "wb") as f:
+            shutil.copyfileobj(media.file, f)
+    finally:
+        _active_uploads.discard(input_path)
+
+    # FIX #2 : validation magic bytes dans /c2pa/sign (manquait complètement)
+    if not check_magic_bytes(input_path, ext):
+        _remove_file_silent(input_path)
+        raise HTTPException(
+            status_code=422,
+            detail=f"Le contenu du fichier ne correspond pas à .{ext}",
+        )
+
+    try:
+        manifest_data = {
+            "claim_generator": "MediaTrust Groupe 7",
+            "title": media.filename,
+            "assertions": [
+                {
+                    "label": "c2pa.actions",
+                    "data": {
+                        "actions": [
+                            {
+                                "action": "c2pa.created"
+                            }
+                        ]
+                    },
+                }
+            ],
+        }
+
+        with open(manifest_path, "w", encoding="utf-8") as mf:
+            json.dump(manifest_data, mf, indent=2)
+
+        tool_cmd = get_c2patool_command()
+
+        if tool_cmd is None:
+            raise Exception("c2patool introuvable")
+
+        command = [
+            tool_cmd,
+            input_path,
+            "--manifest",
+            manifest_path,
+            "--output",
+            output_path,
+            "--force",
+        ]
+
+        process = subprocess.run(
+            command,
+            capture_output=True,
+            # FIX #6 : décodage sécurisé ici aussi
+            text=False,
+            timeout=60,
+        )
+
+        if process.returncode != 0:
+            stderr = (process.stderr or b"").decode("utf-8", errors="replace")
+            raise Exception(stderr)
+
+        verification = run_c2patool(output_path)
+
+        if not verification["has_manifest"]:
+            raise Exception(
+                "Le fichier signé ne contient pas de manifeste C2PA détectable"
+            )
+
+        if not verification["c2pa_certified"]:
+            return JSONResponse({
+                "success": True,
+                "message": "Manifeste C2PA ajouté mais non validé cryptographiquement",
+                "fichier": f"{unique_id}_signed.{ext}",
+                "type_media": detect_media_type(ext),
+                "output": output_path,
+                "download_url": "/" + output_path.replace("\\", "/"),
+                "c2pa_certified": False,
+                "has_manifest": True,
+                "validation_status": verification["validation_status"],
+                "certificate_trusted": verification["certificate_trusted"],
+                "details": [
+                    "Manifeste C2PA injecté dans le média",
+                    "Signature cryptographique non validée localement",
+                    "Cas acceptable pour une simulation académique"
+                ],
+            })
+
+        return JSONResponse(
+            {
+                "success": True,
+                "message": "Fichier signé avec succès",
+                "fichier": f"{unique_id}_signed.{ext}",
+                "type_media": detect_media_type(ext),
+                "output": output_path,
+                "download_url": "/" + output_path.replace("\\", "/"),
+                "c2pa_certified": True,
+                "has_manifest": True,
+                "validation_status": verification["validation_status"],
+                "certificate_trusted": verification["certificate_trusted"],
+                "details": [
+                    "Signature C2PA réelle appliquée",
+                    "Manifeste injecté dans le média",
+                ],
+            }
+        )
+
+    except Exception as e:
+        return JSONResponse({"success": False, "error": str(e)}, status_code=500)
+
+    finally:
+        # FIX #4 : nettoyage systématique de input_path ET manifest_path
+        # output_path est conservé (fichier livré au client via download_url)
+        _remove_file_silent(input_path)
+        _remove_file_silent(manifest_path)
 
 
 @app.get("/")
@@ -640,10 +798,11 @@ async def home():
     return {
         "service": "c2pa_service",
         "message": "C2PA Service actif",
-        "version": "2.7.0",
+        "version": "2.8.0",
         "routes": {
             "health": "/health",
             "verify": "/c2pa",
+            "sign": "/c2pa/sign",
             "docs": "/docs",
         },
     }

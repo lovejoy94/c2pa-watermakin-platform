@@ -1,0 +1,471 @@
+/* ========================= */
+/* RESET */
+/* ========================= */
+
+*,
+*::before,
+*::after{
+    box-sizing:border-box;
+    margin:0;
+    padding:0;
+}
+
+html{
+    scroll-behavior:smooth;
+}
+
+/* ========================= */
+/* VARIABLES */
+/* ========================= */
+
+:root{
+
+    --navy:#0d1b2a;
+    --accent:#642ef7;
+    --light:#e8f0fe;
+    --white:#ffffff;
+    --muted:#6b7fa3;
+    --bg:#f4f7fb;
+
+    --green:#1a9e5c;
+    --orange:#e07b00;
+    --red:#d63031;
+
+    --shadow:
+        0 5px 20px rgba(0,0,0,.06);
+}
+
+/* ========================= */
+/* BODY */
+/* ========================= */
+
+body{
+
+    font-family:'DM Sans',sans-serif;
+    background:var(--bg);
+    color:var(--navy);
+    min-height:100vh;
+    line-height:1.6;
+
+}
+
+/* ========================= */
+/* NAVBAR */
+/* ========================= */
+
+.navbar{
+
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+
+    padding:1.2rem 3rem;
+
+    background:var(--white);
+
+    border-bottom:1px solid #dbe4f0;
+
+}
+
+/* ========================= */
+/* LOGO */
+/* ========================= */
+
+.logo{
+
+    display:flex;
+    align-items:center;
+    gap:.7rem;
+
+    font-family:'Syne',sans-serif;
+    font-weight:800;
+    font-size:1.2rem;
+
+}
+
+.logo span{
+    color:var(--accent);
+}
+
+.logo img{
+
+    width:55px;
+    height:auto;
+
+}
+
+/* ========================= */
+/* MENU */
+/* ========================= */
+
+.nav-menu{
+
+    display:flex;
+    list-style:none;
+    gap:1.5rem;
+
+}
+
+.nav-menu a{
+
+    text-decoration:none;
+    color:var(--muted);
+    font-weight:600;
+    transition:.3s;
+
+}
+
+.nav-menu a:hover{
+
+    color:var(--accent);
+
+}
+
+/* ========================= */
+/* HAMBURGER */
+/* ========================= */
+
+.hamburger{
+
+    display:none;
+    flex-direction:column;
+    gap:5px;
+
+    background:none;
+    border:none;
+
+    cursor:pointer;
+
+}
+
+.hamburger span{
+
+    width:25px;
+    height:3px;
+
+    background:var(--navy);
+
+    border-radius:5px;
+
+}
+
+/* ========================= */
+/* MAIN */
+/* ========================= */
+
+.page{
+
+    max-width:1100px;
+    margin:3rem auto;
+    padding:0 1.5rem;
+
+}
+
+/* ========================= */
+/* HEADER */
+/* ========================= */
+
+.history-header{
+
+    text-align:center;
+    margin-bottom:2rem;
+
+}
+
+.history-header h1{
+
+    font-size:2rem;
+    margin-bottom:.5rem;
+
+    font-family:'Syne',sans-serif;
+
+}
+
+.history-header p{
+
+    color:var(--muted);
+
+}
+
+/* ========================= */
+/* CARD */
+/* ========================= */
+
+.history-modern-card{
+
+    background:var(--white);
+
+    border:1px solid #dbe4f0;
+
+    border-radius:20px;
+
+    padding:1.5rem;
+
+    margin-bottom:1.5rem;
+
+    box-shadow:var(--shadow);
+
+}
+
+/* ========================= */
+/* CARD TOP */
+/* ========================= */
+
+.card-top{
+
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+
+    gap:1rem;
+
+    margin-bottom:1.5rem;
+
+}
+
+.card-top h2{
+
+    font-size:1.1rem;
+    word-break:break-word;
+
+}
+
+/* ========================= */
+/* SCORE */
+/* ========================= */
+
+.score{
+
+    padding:.6rem 1rem;
+
+    border-radius:999px;
+
+    color:white;
+    font-weight:800;
+
+    white-space:nowrap;
+
+}
+
+.score.success{
+    background:var(--green);
+}
+
+.score.warning{
+    background:var(--orange);
+}
+
+.score.danger{
+    background:var(--red);
+}
+
+/* ========================= */
+/* GRID */
+/* ========================= */
+
+.history-grid-modern{
+
+    display:grid;
+
+    grid-template-columns:
+        repeat(auto-fit,minmax(170px,1fr));
+
+    gap:1rem;
+
+}
+
+/* ========================= */
+/* BOX */
+/* ========================= */
+
+.history-box{
+
+    background:var(--bg);
+
+    padding:1rem;
+
+    border-radius:14px;
+
+}
+
+.history-box span{
+
+    display:block;
+
+    font-size:.75rem;
+    font-weight:800;
+
+    color:var(--muted);
+
+    margin-bottom:.4rem;
+
+}
+
+.history-box h3{
+
+    font-size:1rem;
+
+}
+
+/* ========================= */
+/* COLORS */
+/* ========================= */
+
+.green{
+    color:var(--green);
+}
+
+.orange{
+    color:var(--orange);
+}
+
+.red{
+    color:var(--red);
+}
+
+/* ========================= */
+/* ACTIONS */
+/* ========================= */
+
+.history-actions{
+
+    margin-top:1.2rem;
+    text-align:right;
+
+}
+
+.btn-small{
+
+    display:inline-block;
+
+    text-decoration:none;
+
+    background:var(--accent);
+    color:white;
+
+    padding:.8rem 1rem;
+
+    border-radius:10px;
+
+    font-weight:700;
+
+    transition:.3s;
+
+}
+
+.btn-small:hover{
+
+    opacity:.9;
+    transform:translateY(-2px);
+
+}
+
+/* ========================= */
+/* EMPTY */
+/* ========================= */
+
+.empty-history,
+.history-loader{
+
+    background:var(--white);
+
+    border:1px solid #dbe4f0;
+
+    border-radius:18px;
+
+    padding:2rem;
+
+    text-align:center;
+
+    color:var(--muted);
+
+    box-shadow:var(--shadow);
+
+}
+
+.empty-history.error{
+
+    border-color:var(--red);
+
+}
+
+/* ========================= */
+/* FOOTER */
+/* ========================= */
+
+.footer{
+
+    text-align:center;
+
+    padding:2rem;
+
+    color:var(--muted);
+
+}
+
+/* ========================= */
+/* RESPONSIVE */
+/* ========================= */
+
+@media(max-width:768px){
+
+    .navbar{
+
+        flex-wrap:wrap;
+
+        padding:1rem 1.2rem;
+
+    }
+
+    .hamburger{
+
+        display:flex;
+
+    }
+
+    .nav-menu{
+
+        display:none;
+
+        flex-direction:column;
+
+        width:100%;
+
+        text-align:center;
+
+        padding-top:1rem;
+
+    }
+
+    .nav-menu.active{
+
+        display:flex;
+
+    }
+
+    .page{
+
+        margin:2rem auto;
+
+    }
+
+    .card-top{
+
+        flex-direction:column;
+        align-items:flex-start;
+
+    }
+
+    .history-actions{
+
+        text-align:left;
+
+    }
+
+    .history-grid-modern{
+
+        grid-template-columns:1fr;
+
+    }
+
+}

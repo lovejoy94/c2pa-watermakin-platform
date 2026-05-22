@@ -10,10 +10,10 @@ from fastapi.responses import JSONResponse, HTMLResponse
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 import uvicorn
-import requests
 import shutil
 import os
 import uuid
+import httpx
 from fastapi.responses import FileResponse
 from reportlab.lib.pagesizes import A4
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
@@ -99,6 +99,12 @@ app.mount(
     name="static"
 )
 
+app.mount(
+    "/outputs",
+    StaticFiles(directory="outputs"),
+    name="outputs"
+)
+
 templates = Jinja2Templates(directory="frontend/templates")
 
 # ================================================================
@@ -127,16 +133,30 @@ def is_allowed(filename: str) -> bool:
 # APPEL DES MICROSERVICES
 # ================================================================
 
-def call_service(service_name: str, route: str, filepath: str, filename: str) -> dict:
+async def call_service(
+    service_name: str,
+    route: str,
+    filepath: str,
+    filename: str
+) -> dict:
+
     try:
+
         url = SERVICES[service_name] + route
 
-        with open(filepath, "rb") as file:
-            response = requests.post(
-                url,
-                files={"media": (filename, file)},
-                timeout=45
-            )
+        async with httpx.AsyncClient(timeout=45.0) as client:
+
+            with open(filepath, "rb") as file:
+
+                response = await client.post(
+                    url,
+                    files={
+                        "media": (
+                            filename,
+                            file
+                        )
+                    }
+                )
 
         if response.status_code == 200:
             return response.json()
@@ -147,34 +167,49 @@ def call_service(service_name: str, route: str, filepath: str, filename: str) ->
             "details": response.text
         }
 
-    except requests.exceptions.ConnectionError:
+    except httpx.ConnectError:
+
         return {
             "success": False,
             "error": f"Service {service_name} non disponible"
         }
 
-    except requests.exceptions.Timeout:
+    except httpx.ReadTimeout:
+
         return {
             "success": False,
             "error": f"Service {service_name} timeout"
         }
 
     except Exception as e:
+
         return {
             "success": False,
             "error": str(e)
         }
 
-def call_sign_service(filepath: str, filename: str) -> dict:
+async def call_sign_service(
+    filepath: str,
+    filename: str
+) -> dict:
+
     try:
+
         url = SERVICES["hash"] + "/sign"
 
-        with open(filepath, "rb") as file:
-            response = requests.post(
-                url,
-                files={"media": (filename, file)},
-                timeout=45
-            )
+        async with httpx.AsyncClient(timeout=45.0) as client:
+
+            with open(filepath, "rb") as file:
+
+                response = await client.post(
+                    url,
+                    files={
+                        "media": (
+                            filename,
+                            file
+                        )
+                    }
+                )
 
         if response.status_code == 200:
             return response.json()
@@ -186,27 +221,37 @@ def call_sign_service(filepath: str, filename: str) -> dict:
         }
 
     except Exception as e:
+
         return {
             "success": False,
             "signature_valid": False,
             "error": str(e)
         }
         
-def call_score_service(filename: str, hash_res: dict, c2pa_res: dict, wm_res: dict, signature_res: dict) -> dict:
+async def call_score_service(
+    filename: str,
+    hash_res: dict,
+    c2pa_res: dict,
+    wm_res: dict,
+    signature_res: dict
+) -> dict:
+
     try:
+
         url = SERVICES["score"] + "/score"
 
-        response = requests.post(
-            url,
-            json={
-                "fichier": filename,
-                "hash": hash_res,
-                "c2pa": c2pa_res,
-                "watermark": wm_res,
-                "signature": signature_res
-            },
-            timeout=10
-        )
+        async with httpx.AsyncClient(timeout=10.0) as client:
+
+            response = await client.post(
+                url,
+                json={
+                    "fichier": filename,
+                    "hash": hash_res,
+                    "c2pa": c2pa_res,
+                    "watermark": wm_res,
+                    "signature": signature_res
+                }
+            )
 
         if response.status_code == 200:
             return response.json()
@@ -220,6 +265,7 @@ def call_score_service(filename: str, hash_res: dict, c2pa_res: dict, wm_res: di
         }
 
     except Exception as e:
+
         return {
             "success": False,
             "score": 0,
@@ -254,7 +300,8 @@ def generate_pdf_report(analyse_id, filename, media_type, hash_res, c2pa_res, wm
     elements.append(Paragraph(f"C2PA certifié : {c2pa_res.get('c2pa_certified', False)}", styles["Normal"]))
     elements.append(Paragraph(f"Certificat fiable : {c2pa_res.get('certificate_trusted', None)}", styles["Normal"]))
     elements.append(Paragraph(f"Origine du contenu : {c2pa_res.get('content_origin', 'unknown')}", styles["Normal"]))
-    elements.append(Paragraph(f"Outil utilisé : {c2pa_res.get('tool_used', 'Inconnu')}", styles["Normal"]))
+    tools = ", ".join(c2pa_res.get("tools_used", [])) or "Inconnu"
+    elements.append(Paragraph(f"Outils détectés : {tools}", styles["Normal"]))
     elements.append(Spacer(1, 12))
 
     elements.append(Paragraph("<b>3. Résultat Watermark</b>", styles["Heading2"]))
@@ -315,7 +362,71 @@ async def result_page(request: Request):
         name="result.html",
         context={}
     )
+    
+@app.get("/profile", response_class=HTMLResponse)
+async def profile_page(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="profile.html",
+        context={}
+    )
 
+@app.get("/about", response_class=HTMLResponse)
+async def about_page(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="about.html",
+        context={}
+    )
+
+@app.get("/index.html", response_class=HTMLResponse)
+async def index_html(request: Request):
+
+    return templates.TemplateResponse(
+        request=request,
+        name="index.html",
+        context={}
+    )
+
+
+@app.get("/history.html", response_class=HTMLResponse)
+async def history_html(request: Request):
+
+    return templates.TemplateResponse(
+        request=request,
+        name="history.html",
+        context={}
+    )
+
+
+@app.get("/result.html", response_class=HTMLResponse)
+async def result_html(request: Request):
+
+    return templates.TemplateResponse(
+        request=request,
+        name="result.html",
+        context={}
+    )
+
+
+@app.get("/profile.html", response_class=HTMLResponse)
+async def profile_html(request: Request):
+
+    return templates.TemplateResponse(
+        request=request,
+        name="profile.html",
+        context={}
+    )
+
+
+@app.get("/about.html", response_class=HTMLResponse)
+async def about_html(request: Request):
+
+    return templates.TemplateResponse(
+        request=request,
+        name="about.html",
+        context={}
+    )
 # ================================================================
 # ROUTES API
 # ================================================================
@@ -367,11 +478,15 @@ async def analyze(media: UploadFile = File(...)):
         )
 
     media_type = detect_media_type(media.filename)
-
-    unique_name = f"{uuid.uuid4()}_{media.filename}"
+    
+    original_filename = media.filename
+    
+    ext = get_extension(media.filename)
+    unique_name = f"{uuid.uuid4()}.{ext}"
 
     os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-
+    
+    
     filepath = os.path.join(
         UPLOAD_FOLDER,
         unique_name
@@ -380,19 +495,31 @@ async def analyze(media: UploadFile = File(...)):
     with open(filepath, "wb") as file:
         shutil.copyfileobj(media.file, file)
 
+        # Vérification fichier vide
+    if os.path.getsize(filepath) == 0:
+        os.remove(filepath)
+        raise HTTPException(status_code=400, detail="Fichier vide")
+
+    stored_path = os.path.join("outputs", unique_name)
+    shutil.copy2(filepath, stored_path)
+
+    file_size = os.path.getsize(filepath)
+    
+    file_size_mb = round(file_size / (1024 * 1024), 2)
+    
     try:
         # ========================================================
         # 1. HASH SERVICE
         # ========================================================
 
-        hash_res = call_service(
+        hash_res = await call_service(
             "hash",
             "/hash",
             filepath,
             unique_name
         )
         
-        signature_res = call_sign_service(
+        signature_res = await call_sign_service(
             filepath,
             unique_name
         )
@@ -402,7 +529,7 @@ async def analyze(media: UploadFile = File(...)):
         # 2. C2PA SERVICE
         # ========================================================
 
-        c2pa_res = call_service(
+        c2pa_res = await call_service(
             "c2pa",
             "/c2pa",
             filepath,
@@ -414,7 +541,7 @@ async def analyze(media: UploadFile = File(...)):
         # ========================================================
 
         if media_type == "image":
-            wm_res = call_service(
+            wm_res = await call_service(
                 "watermark",
                 "/watermark-image/detect",
                 filepath,
@@ -422,7 +549,7 @@ async def analyze(media: UploadFile = File(...)):
             )
 
         elif media_type == "audio":
-            wm_res = call_service(
+            wm_res = await call_service(
                 "watermark",
                 "/watermark-audio/detect",
                 filepath,
@@ -430,7 +557,7 @@ async def analyze(media: UploadFile = File(...)):
             )
 
         elif media_type == "video":
-            wm_res = call_service(
+            wm_res = await call_service(
                 "wm_video",
                 "/watermark-video/detect",
                 filepath,
@@ -438,7 +565,7 @@ async def analyze(media: UploadFile = File(...)):
             )
 
         elif media_type == "document":
-            wm_res = call_service(
+            wm_res = await call_service(
                 "wm_document",
                 "/watermark-document/detect",
                 filepath,
@@ -457,7 +584,7 @@ async def analyze(media: UploadFile = File(...)):
         # 4. SCORE SERVICE
         # ========================================================
 
-        score_res = call_score_service(
+        score_res = await call_score_service(
             unique_name,
             hash_res,
             c2pa_res,
@@ -471,6 +598,7 @@ async def analyze(media: UploadFile = File(...)):
 
         analyse_id = sauvegarder_analyse(
             fichier=unique_name,
+            original_filename=original_filename,
             type_media=media_type,
             hash_result=hash_res,
             c2pa_result=c2pa_res,
@@ -478,9 +606,9 @@ async def analyze(media: UploadFile = File(...)):
             score_result=score_res
         )
         
-        report_path = generate_pdf_report(
+        generate_pdf_report(
             analyse_id,
-            unique_name,
+            original_filename,
             media_type,
             hash_res,
             c2pa_res,
@@ -500,7 +628,10 @@ async def analyze(media: UploadFile = File(...)):
             "report_url": f"/report/{analyse_id}",
 
             "fichier": unique_name,
+            "original_filename":original_filename,
             "type_media": media_type,
+            "file_size": file_size,
+            "file_size_mb": file_size_mb,
             
             # SIGNATURE RSA
             "signature_algorithm": signature_res.get("signature_algorithm", None),
@@ -529,12 +660,15 @@ async def analyze(media: UploadFile = File(...)):
             ),
             
             "content_origin": c2pa_res.get("content_origin", "unknown"),
-            "tool_used": c2pa_res.get("tool_used", "Inconnu"),
+            "tools_used": c2pa_res.get("tools_used", []),
             "modifications": c2pa_res.get("modifications", []),
 
             # WATERMARK
             "watermark_found": wm_res.get("watermark_found", False),
             "wm_confidence": wm_res.get("confidence", wm_res.get("wm_confidence", 0)),
+            "watermark_type": wm_res.get("watermark_type", None),
+            "watermark_origin": wm_res.get("watermark_origin", "unknown"),
+            "detection_level": wm_res.get("detection_level", "none"),
             "watermark_metadata": wm_res.get("watermark_metadata", None),
 
             # SCORE
@@ -554,7 +688,8 @@ async def analyze(media: UploadFile = File(...)):
                 "score": score_res
             }
              
-        })
+        }
+            )
 
     finally:
         try:
@@ -563,6 +698,107 @@ async def analyze(media: UploadFile = File(...)):
         except Exception as e:
             print(f"Erreur suppression fichier temporaire : {e}")
 
+
+@app.post("/protect-media")
+async def protect_media(request: Request):
+    body = await request.json()
+
+    fichier = body.get("fichier")
+    media_type = body.get("type_media")
+    action = body.get("action")
+
+    if not fichier or not media_type or not action:
+        raise HTTPException(status_code=400, detail="Données incomplètes")
+
+    if action not in ["watermark", "certify", "certify_and_watermark"]:
+        raise HTTPException(status_code=400, detail="Action non supportée")
+
+    filepath = os.path.join("outputs", fichier)
+
+    if not os.path.exists(filepath):
+        filepath = os.path.join("uploads", fichier)
+
+    if not os.path.exists(filepath):
+        raise HTTPException(status_code=404, detail="Fichier source introuvable")
+
+    watermark_result = None
+    c2pa_result = None
+
+    if action in ["watermark", "certify_and_watermark"]:
+
+        if media_type == "image":
+            watermark_result = await call_service("watermark", "/watermark-image/add", filepath, fichier)
+
+        elif media_type == "audio":
+            watermark_result = await call_service("watermark", "/watermark-audio/add", filepath, fichier)
+
+        elif media_type == "video":
+            watermark_result = await call_service("wm_video", "/watermark-video/add", filepath, fichier)
+
+        elif media_type == "document":
+            watermark_result = await call_service("wm_document", "/watermark-document/add", filepath, fichier)
+
+        else:
+            raise HTTPException(status_code=400, detail="Type média non supporté")
+
+        if not watermark_result.get("success"):
+            return JSONResponse({
+                "success": False,
+                "error": watermark_result.get("error", "Échec ajout watermark"),
+                "details": watermark_result.get("details", [])
+            }, status_code=500)
+
+        output_path = watermark_result.get("output")
+
+        if output_path and os.path.exists(output_path):
+            filepath = output_path
+            fichier = os.path.basename(output_path)
+
+    if action in ["certify", "certify_and_watermark"]:
+
+        c2pa_result = await call_service(
+            "c2pa",
+            "/c2pa/sign",
+            filepath,
+            fichier
+        )
+
+        if not c2pa_result.get("success"):
+            return JSONResponse({
+                "success": False,
+                "error": c2pa_result.get("error", "Échec certification C2PA"),
+                "details": c2pa_result.get("details", [])
+            }, status_code=500)
+
+    final_result = c2pa_result or watermark_result
+    output = final_result.get("download_url") or final_result.get("output")
+
+    if output and not output.startswith("/"):
+        output = "/" + output.replace("\\", "/")
+
+    return JSONResponse({
+        "success": True,
+        "message": "Protection appliquée avec succès",
+
+        "fichier": final_result.get("fichier"),
+        "type_media": final_result.get("type_media"),
+        "download_url": output,
+        
+
+        "watermark_applied": bool(watermark_result),
+        "watermark_type": watermark_result.get("watermark_type") if watermark_result else None,
+        "watermark_origin": watermark_result.get("watermark_origin") if watermark_result else None,
+        "detection_level": watermark_result.get("detection_level") if watermark_result else None,
+
+        "c2pa_certified": c2pa_result.get("c2pa_certified", False) if c2pa_result else False,
+        "has_manifest": c2pa_result.get("has_manifest", False) if c2pa_result else False,
+        "manifest_path": c2pa_result.get("manifest_path") if c2pa_result else None,
+
+        "details": {
+            "watermark": watermark_result.get("details", []) if watermark_result else [],
+            "c2pa": c2pa_result.get("details", []) if c2pa_result else []
+        }
+    })
 
 # ================================================================
 # HEALTH

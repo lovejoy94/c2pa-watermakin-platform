@@ -158,6 +158,13 @@ def verify_document_watermark(filepath: str,
         "watermark_found": False,
 
         "confidence": 0,
+        "watermark_origin": "unknown",
+
+        "detection_level": "none",
+
+        "manifest_detected": False,
+
+        "manifest_data": None,
 
         "details": [],
 
@@ -175,7 +182,8 @@ def verify_document_watermark(filepath: str,
         if os.path.exists(json_path):
 
             result["watermark_found"] = True
-
+            result["watermark_origin"] = "system_metadata"
+            result["detection_level"] = "certain"
             result["confidence"] = 100
 
             result["details"].append(

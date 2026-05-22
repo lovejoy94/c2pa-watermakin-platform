@@ -10,6 +10,17 @@
     font-family:Arial,sans-serif;
 }
 
+.protection-actions {
+    display: flex;
+    justify-content: center;
+    gap: 20px;
+    margin-top: 20px;
+    flex-wrap: wrap;
+}
+.protection-actions button {
+    min-width: 220px;
+}
+
 body{
     background:#5401da;
     color:rgb(17, 13, 19);

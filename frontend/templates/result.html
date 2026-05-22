@@ -1,0 +1,144 @@
+<!-- ========================= -->
+<!-- result.html -->
+<!-- ========================= -->
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Résultat Analyse - MediaTrust</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/result.css">
+    <!-- FIX #6 : favicon ajouté -->
+    <link rel="icon" href="/static/logo.png">
+</head>
+
+<body>
+
+<header>
+    <nav class="navbar">
+        <div class="logo">
+            <img src="/static/logo.png" alt="Logo MediaTrust" height="40">
+            <span>MediaTrust</span>
+        </div>
+
+        <!-- FIX #3 : aria-expanded et aria-controls ajoutés -->
+        <button class="hamburger"
+                id="hamburger"
+                aria-label="Ouvrir le menu"
+                aria-expanded="false"
+                aria-controls="nav-menu">
+            <span></span>
+            <span></span>
+            <span></span>
+        </button>
+
+        <!-- FIX #2 : suppression de "active" par défaut -->
+        <ul class="nav-menu" id="nav-menu">
+            <!-- FIX #1 : routes propres sans .html -->
+            <li><a href="/">Accueil</a></li>
+            <li><a href="/history">Historique</a></li>
+            <li><a href="/about">À propos</a></li>
+            <li><a href="/profile">Profil</a></li>
+        </ul>
+    </nav>
+</header>
+
+<main class="page">
+
+    <section class="result-container">
+
+        <div class="result-card">
+
+            <h1>Résultat de l'analyse</h1>
+
+            <div id="authBadge" class="auth-badge">
+                ✔ Média authentique
+            </div>
+
+            <div class="file-box">
+                <div id="fileIcon">📄</div>
+                <h2 id="fileName">Fichier inconnu</h2>
+                <p id="fileMeta">Type : inconnu</p>
+            </div>
+
+            <div class="score-box">
+                <h2 id="scoreValue">0%</h2>
+                <p id="scoreMessage">—</p>
+                <div class="score-progress">
+                    <div id="scoreBar" class="score-bar"></div>
+                </div>
+            </div>
+
+            <div class="result-details">
+
+                <!-- FIX #4 : libellé mis à jour (tools_used = tableau) -->
+                <p>
+                    <strong>Outils détectés :</strong>
+                    <span id="toolUsedVal" class="value">Inconnu</span>
+                </p>
+
+                <p>
+                    <strong>C2PA certifié :</strong>
+                    <span id="certifiedVal" class="value">—</span>
+                </p>
+
+                <p>
+                    <strong>Manifeste C2PA :</strong>
+                    <span id="manifestVal" class="value">—</span>
+                </p>
+
+                <p>
+                    <strong>Watermark :</strong>
+                    <span id="watermarkVal" class="value">—</span>
+                </p>
+
+                <div id="watermarkAction"></div>
+
+                <p>
+                    <strong>IA détectée :</strong>
+                    <span id="aiVal" class="value">—</span>
+                </p>
+
+                <p>
+                    <strong>Fichier modifié :</strong>
+                    <span id="modifiedVal" class="value">—</span>
+                </p>
+
+                <p>
+                    <strong>Date d'analyse :</strong>
+                    <span id="dateVal" class="value">—</span>
+                </p>
+
+                <p>
+                    <strong>SHA256 :</strong>
+                    <span id="sha256Val" class="value">—</span>
+                </p>
+
+            </div>
+
+            <div id="protectionActions" class="result-actions"></div>
+
+            <div  id="newAnalysisAction" class="result-actions">
+                <!-- FIX #5 : <button> dans <a> remplacé par un simple lien stylisé -->
+                <a href="/" class="btn-primary">🔁 Nouvelle analyse</a>
+            </div>
+
+        </div>
+
+    </section>
+
+</main>
+
+<!-- FIX : noscript ajouté -->
+<noscript>
+    <p style="text-align:center; padding:1rem; background:#fee; color:#900;">
+        Cette application nécessite JavaScript pour fonctionner.
+    </p>
+</noscript>
+
+
+<script src="/static/result.js?v=2"></script>
+
+</body>
+</html>

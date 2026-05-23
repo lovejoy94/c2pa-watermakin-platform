@@ -31,23 +31,7 @@ from database import (
 # CONFIGURATION
 # ================================================================
 
-UPLOAD_FOLDER = "uploads"
-
-ALLOWED_EXTENSIONS = {
-    "image": ["jpg", "jpeg", "png", "webp"],
-    "audio": ["mp3", "wav"],
-    "video": ["mp4", "avi", "mov", "mkv", "webm"],
-    "document": ["pdf", "docx", "xlsx", "pptx", "txt"]
-}
-
-SERVICES = {
-    "score": "http://localhost:5001",
-    "watermark": "http://localhost:5002",
-    "hash": "http://localhost:5003",
-    "c2pa": "http://localhost:5004",
-    "wm_video": "http://localhost:5005",
-    "wm_document": "http://localhost:5006",
-}
+from config import UPLOAD_FOLDER, OUTPUT_FOLDER, ALLOWED_EXTENSIONS, SERVICES
 
 # ================================================================
 # LIFESPAN MODERNE
